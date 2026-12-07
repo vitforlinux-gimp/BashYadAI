@@ -13,8 +13,10 @@ EN - a version with UI made with yad of ConvertComic, is used to convert cbt cbz
 
 
 IT - exex serve ad estarre con il  terminale molti tipi di file compressi senza sapere i paremetri.
+
 EN - exex is used to extract many types of compressed files with the terminal without knowing the parameters.
 
 
 IT - ming una versione di ping con migliorie... e memoria.
+
 EN - ming a version of ping with improvements... and memory.

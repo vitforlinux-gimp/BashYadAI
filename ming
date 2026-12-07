@@ -1,0 +1,531 @@
+#!/usr/bin/env bash
+# ming — ping multiuso a scopo didattico / educational multi-purpose ping
+
+: <<'MING_PROMPT'
+vorrei uno script in bash che si chiamerà ming come ping multiuso a scopo didattico - i messaggi sono in italiano e in inglese - deve controllare
+ che l'ip indicato sia un ip possibile se non lo è fare un messaggio di errore spiritoso come Bestia, hai sbagliato! e dare chiede se si vuole co
+rreggere - di default fa 4 ping all indirizzo indicato, in modalità -n li fa in continuo - il file per il messaggio sonoro è https://github.com/v
+itforlinux-gimp/sonar/raw/refs/heads/main/ping.mp3 al primo uso di ming se non c'è lo scarica e lo mette in ~/.config/ming/ - si deve sempre pote
+r uscire dal programma premendo q e invio - la modalità -h fa uscire una guida d'uso - anche la modalità -n accede alla lista ping recenti ming -
+n senza ip mostra la lista dei ping recenti - deve ricordare gli ultimi 10 ping riusciti evitando ripetizioni in un file .json nel file  ~/.confi
+g/ming/recent se la cartella non c'è crearla, vengono ricordati solo i ping riusciti - se si scrive solo ming viene mostrata la lista 10 ping rec
+enti e basta premere il numero corrispondente e invio - deve avere la modalità -m che farà un ping solo in contemporanea a tutti gli indirizzi de
+lla rete indicata con i primi tre ottetti, scrivendo solo quelli che rispondono, alla fine chiede se la lista va memorizzata nel file  ~/.config/
+ming/success - la modalità -i che da le infomazioni sulla o sulle schede di rete connesse, nome scheda ip gateway netmask dns -  la modalità -s c
+he fa un ping a un ip ogni 20 secondi per sapere se la macchina è su ed emettere un suono se la macchina cade, ma non smette segna ora di up e di
+ down - anche la modalità -s mostra la lista dei ping recenti se non si mette un ip - se lP torna online ping.mp3 viene suonato una volta - per s
+uonare ping.mp3 viene usato un programma installato che può farlo tra i tanti comuni in linux, tra cui mpg123  mpv e vlc possibilmente senza apri
+re l'interfaccia - se si preme control C prima di chiudere si assicura di aver scritto il file json dei recenti. - il contenuto di questo prompt
+senza cambiare il testo deve essere contenuto nel file in un commento multi linea - ci devono essere spiegazioni in italiano e in inglese delle v
+arie parti, il programma è a scopo didattico
+MING_PROMPT
+
+set -u
+
+CONFIG_DIR="${HOME}/.config/ming"
+RECENT_FILE="${CONFIG_DIR}/recent"
+SUCCESS_FILE="${CONFIG_DIR}/success"
+SOUND_FILE="${CONFIG_DIR}/ping.mp3"
+SOUND_URL="https://github.com/vitforlinux-gimp/sonar/raw/refs/heads/main/ping.mp3"
+
+mkdir -p "$CONFIG_DIR" || {
+    echo "Impossibile creare $CONFIG_DIR"
+    exit 1
+}
+
+# Ctrl-C esce in modo pulito. I recenti vengono aggiornati subito a ogni
+# successo, quindi sono già persistiti anche in caso di interruzione.
+# Ctrl-C exits cleanly. Recent entries are saved immediately after success.
+trap 'printf "\nUscita / Exiting.\n"; exit 130' INT
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "Serve python3 per gestire i file JSON. / python3 is required for JSON."
+    exit 1
+fi
+
+# Scarica il suono al primo avvio, se non è già presente.
+# Download the sound on first use, if it is not already available.
+if [[ ! -s "$SOUND_FILE" ]]; then
+    echo "Scarico il suono di ming... / Downloading ming sound..."
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --connect-timeout 10 --max-time 60 "$SOUND_URL" -o "$SOUND_FILE" \
+            || rm -f "$SOUND_FILE"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q "$SOUND_URL" -O "$SOUND_FILE" || rm -f "$SOUND_FILE"
+    else
+        echo "Installa curl o wget per scaricare ping.mp3. / Install curl or wget to download ping.mp3."
+    fi
+fi
+
+# Aggiorna la lista JSON dei recenti: solo successi, massimo 10, senza duplicati.
+# Update the recent JSON list: successes only, at most 10, without duplicates.
+remember_ip() {
+    python3 - "$RECENT_FILE" "$1" <<'PY'
+import json, os, sys, tempfile
+
+path, address = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as f:
+        entries = json.load(f)
+    if not isinstance(entries, list):
+        entries = []
+except (OSError, json.JSONDecodeError):
+    entries = []
+
+entries = [item for item in entries if isinstance(item, str) and item != address]
+entries.insert(0, address)
+entries = entries[:10]
+
+fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".recent.")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(entries, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(temporary, path)
+except Exception:
+    try:
+        os.unlink(temporary)
+    except OSError:
+        pass
+    raise
+PY
+}
+
+# Controlla un indirizzo IPv4 e, se errato, offre la possibilità di correggerlo.
+# Validate an IPv4 address and allow the user to correct an invalid one.
+valid_ipv4() {
+    python3 - "$1" <<'PY'
+import ipaddress, sys
+try:
+    ipaddress.IPv4Address(sys.argv[1])
+    sys.exit(0)
+except ipaddress.AddressValueError:
+    sys.exit(1)
+PY
+}
+
+get_corrected_ip() {
+    local candidate="$1" answer
+    while ! valid_ipv4 "$candidate"; do
+        echo "Bestia, hai sbagliato! / Oops, that is not a valid IPv4 address!"
+        read -r -p "Vuoi correggerlo? (s/n) / Correct it? (y/n): " answer
+        case "$answer" in
+            s|S|si|Si|SI|y|Y|yes|YES)
+                read -r -p "Indirizzo IPv4 / IPv4 address: " candidate || return 1
+                [[ "$candidate" == "q" ]] && return 1
+                ;;
+            *)
+                return 1
+                ;;
+        esac
+    done
+    printf '%s\n' "$candidate"
+}
+
+# Ping singolo con possibilità di interrompere premendo q e Invio.
+# A single ping which can be interrupted by pressing q and Enter.
+ping_once() {
+    local address="$1" pid answer
+    ping -c 1 -W 2 "$address" >/dev/null 2>&1 &
+    pid=$!
+
+    while kill -0 "$pid" 2>/dev/null; do
+        if [[ -t 0 ]] && read -r -t 0.2 answer; then
+            if [[ "$answer" == "q" || "$answer" == "Q" ]]; then
+                kill "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+                return 2
+            fi
+        fi
+        # Se l'input non è interattivo, evita un ciclo di polling inutile.
+        # Avoid unnecessary polling when standard input is not interactive.
+        [[ -t 0 ]] || sleep 0.2
+    done
+
+    wait "$pid"
+}
+
+# Attesa interrompibile, usata dalla modalità di monitoraggio.
+# Interruptible wait, used by monitor mode.
+interruptible_wait() {
+    local seconds="$1" answer
+    while (( seconds > 0 )); do
+        if [[ -t 0 ]] && read -r -t 1 answer; then
+            [[ "$answer" == "q" || "$answer" == "Q" ]] && return 1
+        else
+            [[ -t 0 ]] || sleep 1
+        fi
+        ((seconds--))
+    done
+    return 0
+}
+
+# Riproduce ping.mp3 senza interfaccia grafica, se è disponibile un player.
+# Play ping.mp3 without a graphical interface, if a suitable player is installed.
+play_sound() {
+    [[ -s "$SOUND_FILE" ]] || return 0
+
+    if command -v mpg123 >/dev/null 2>&1; then
+        mpg123 -q "$SOUND_FILE" >/dev/null 2>&1 &
+    elif command -v mpv >/dev/null 2>&1; then
+        mpv --no-video --really-quiet "$SOUND_FILE" >/dev/null 2>&1 &
+    elif command -v cvlc >/dev/null 2>&1; then
+        cvlc --intf dummy --play-and-exit "$SOUND_FILE" >/dev/null 2>&1 &
+    elif command -v vlc >/dev/null 2>&1; then
+        vlc --intf dummy --play-and-exit "$SOUND_FILE" >/dev/null 2>&1 &
+    fi
+}
+
+# Esegue quattro ping e memorizza l'indirizzo soltanto se almeno uno riesce.
+# Send four pings and remember the address only if at least one succeeds.
+ping_four() {
+    local address="$1" i successes=0 result
+    echo "Ping di $address (4 tentativi). Premi q e Invio per uscire."
+    echo "Pinging $address (4 attempts). Press q and Enter to quit."
+
+    for ((i = 1; i <= 4; i++)); do
+        echo -n "[$i/4] "
+        ping_once "$address"
+        result=$?
+        if (( result == 2 )); then
+            echo "Interrotto / Interrupted."
+            return 0
+        elif (( result == 0 )); then
+            echo "Risposta da $address / Reply from $address"
+            successes=1
+        else
+            echo "Nessuna risposta da $address / No reply from $address"
+        fi
+    done
+
+    (( successes )) && remember_ip "$address"
+}
+
+# Ping continuo: un ping per ciclo, con possibilità di uscita tramite q + Invio.
+# Continuous mode: one ping per cycle, with q + Enter to quit.
+ping_continuous() {
+    local address="$1" result
+    echo "Ping continuo di $address. Premi q e Invio per uscire."
+    echo "Continuous ping of $address. Press q and Enter to quit."
+
+    while true; do
+        ping_once "$address"
+        result=$?
+        if (( result == 2 )); then
+            echo "Interrotto / Interrupted."
+            return 0
+        elif (( result == 0 )); then
+            echo "Risposta da $address / Reply from $address"
+            remember_ip "$address"
+        else
+            echo "Nessuna risposta da $address / No reply from $address"
+        fi
+    done
+}
+
+# Monitoraggio: controlla ogni 20 secondi e registra gli orari dei cambiamenti.
+# Monitor: checks every 20 seconds and logs the time of each state change.
+monitor_host() {
+    local address="$1" state="unknown" result now
+    echo "Monitor di $address ogni 20 secondi. Premi q e Invio per uscire."
+    echo "Monitoring $address every 20 seconds. Press q and Enter to quit."
+
+    while true; do
+        ping_once "$address"
+        result=$?
+
+        if (( result == 2 )); then
+            echo "Interrotto / Interrupted."
+            return 0
+        elif (( result == 0 )); then
+            now="$(date '+%Y-%m-%d %H:%M:%S')"
+            if [[ "$state" == "down" ]]; then
+                echo "UP / ONLINE: $address — $now"
+                play_sound
+            elif [[ "$state" == "unknown" ]]; then
+                echo "UP / ONLINE: $address — $now"
+            fi
+            state="up"
+            remember_ip "$address"
+        else
+            now="$(date '+%Y-%m-%d %H:%M:%S')"
+            if [[ "$state" != "down" ]]; then
+                echo "DOWN / OFFLINE: $address — $now"
+                play_sound
+            fi
+            state="down"
+        fi
+
+        interruptible_wait 20 || {
+            echo "Interrotto / Interrupted."
+            return 0
+        }
+    done
+}
+
+# Mostra i recenti e permette di scegliere un indirizzo con il relativo numero.
+# Show recent addresses and let the user select one by number.
+show_recent_menu() {
+    local mode="$1" choice address
+    local -a entries=()
+
+    mapfile -t entries < <(python3 - "$RECENT_FILE" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        items = json.load(f)
+    if isinstance(items, list):
+        for item in items[:10]:
+            if isinstance(item, str):
+                print(item)
+except (OSError, json.JSONDecodeError):
+    pass
+PY
+)
+
+    if ((${#entries[@]} == 0)); then
+        echo "Nessun ping recente riuscito. / No recent successful pings."
+        return 0
+    fi
+
+    echo "Ping recenti riusciti / Recent successful pings:"
+    local i
+    for i in "${!entries[@]}"; do
+        printf "  %d) %s\n" "$((i + 1))" "${entries[$i]}"
+    done
+    read -r -p "Numero (q per uscire) / Number (q to quit): " choice || return 0
+    [[ "$choice" == "q" || "$choice" == "Q" ]] && return 0
+
+    if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#entries[@]} )); then
+        address="${entries[$((choice - 1))]}"
+        case "$mode" in
+            continuous) ping_continuous "$address" ;;
+            monitor)    monitor_host "$address" ;;
+            *)          ping_four "$address" ;;
+        esac
+    else
+        echo "Scelta non valida. / Invalid selection."
+    fi
+}
+
+# Converte una lunghezza CIDR in una netmask IPv4.
+# Convert a CIDR prefix length to an IPv4 netmask.
+prefix_to_mask() {
+    local bits="$1" value octet result=""
+    for _ in 1 2 3 4; do
+        if (( bits >= 8 )); then
+            octet=255
+            bits=$((bits - 8))
+        elif (( bits > 0 )); then
+            octet=$((256 - 2 ** (8 - bits)))
+            bits=0
+        else
+            octet=0
+        fi
+        result+="${result:+.}${octet}"
+    done
+    printf '%s' "$result"
+}
+
+# Mostra nome, IP, gateway, netmask e DNS delle interfacce attive.
+# Show the name, IP, gateway, netmask, and DNS of active interfaces.
+show_interfaces() {
+    if ! command -v ip >/dev/null 2>&1; then
+        echo "Comando 'ip' non trovato. / The 'ip' command was not found."
+        return 1
+    fi
+
+    local dns
+    dns="$(awk '/^nameserver[[:space:]]/ {print $2}' /etc/resolv.conf 2>/dev/null | paste -sd ', ' -)"
+    [[ -n "$dns" ]] || dns="non disponibile / unavailable"
+
+    local line iface cidr address prefix gateway mask
+    local found=0
+
+    while IFS= read -r line; do
+        # Esempio: 2: enp0s3    inet 192.168.1.10/24 ...
+        iface="$(awk '{print $2}' <<< "$line" | sed 's/:$//')"
+        cidr="$(awk '{for (i=1;i<=NF;i++) if ($i=="inet") {print $(i+1); exit}}' <<< "$line")"
+        [[ -n "$cidr" ]] || continue
+        [[ "$iface" == "lo" ]] && continue
+
+        address="${cidr%/*}"
+        prefix="${cidr#*/}"
+        mask="$(prefix_to_mask "$prefix")"
+        gateway="$(ip -4 route show default 2>/dev/null |
+            awk -v dev="$iface" '$0 ~ ("dev " dev "($| )") {for (i=1;i<=NF;i++) if ($i=="via") {print $(i+1); exit}}')"
+        [[ -n "$gateway" ]] || gateway="non disponibile / unavailable"
+
+        found=1
+        printf "Scheda / Interface: %s\n" "$iface"
+        printf "  IP: %s\n  Gateway: %s\n  Netmask: %s\n  DNS: %s\n" \
+            "$address" "$gateway" "$mask" "$dns"
+    done < <(ip -o -4 addr show up 2>/dev/null)
+
+    if (( found == 0 )); then
+        echo "Nessuna scheda IPv4 attiva trovata. / No active IPv4 interface found."
+    fi
+}
+
+# Scansione concorrente degli indirizzi .1–.254 di una rete /24.
+# Concurrent scan of addresses .1–.254 in a /24 network.
+scan_network() {
+    local prefix="$1" answer ip pid done_count=0 total=254
+    local temp_dir
+    local -a pids=()
+
+    if [[ ! "$prefix" =~ ^([0-9]{1,3}\.){2}[0-9]{1,3}$ ]]; then
+        echo "Formato richiesto: -m 192.168.1 / Expected format: -m 192.168.1"
+        return 1
+    fi
+
+    local -a octets
+    IFS='.' read -r -a octets <<<"$prefix"
+    for ip in "${octets[@]}"; do
+        if (( ip > 255 )); then
+            echo "Rete IPv4 non valida. / Invalid IPv4 network."
+            return 1
+        fi
+    done
+
+    temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ming.XXXXXX")" || return 1
+    echo "Scansione di $prefix.1–$prefix.254; premi q e Invio per uscire."
+    echo "Scanning $prefix.1–$prefix.254; press q and Enter to quit."
+
+    for ((ip = 1; ip <= 254; ip++)); do
+        local address="${prefix}.${ip}"
+        (
+            if ping -c 1 -W 1 "$address" >/dev/null 2>&1; then
+                printf '%s\n' "$address" > "$temp_dir/$address.ok"
+            fi
+            : > "$temp_dir/$address.done"
+        ) >/dev/null 2>&1 &
+        pids+=("$!")
+    done
+
+    while (( done_count < total )); do
+        done_count=0
+        for ((ip = 1; ip <= 254; ip++)); do
+            [[ -e "$temp_dir/${prefix}.${ip}.done" ]] && ((done_count++))
+        done
+
+        if [[ -t 0 ]] && read -r -t 0.2 answer; then
+            if [[ "$answer" == "q" || "$answer" == "Q" ]]; then
+                for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+                wait 2>/dev/null || true
+                rm -rf "$temp_dir"
+                echo "Scansione interrotta. / Scan interrupted."
+                return 0
+            fi
+        else
+            [[ -t 0 ]] || sleep 0.2
+        fi
+    done
+
+    wait 2>/dev/null || true
+    local -a found=()
+    mapfile -t found < <(find "$temp_dir" -name '*.ok' -type f -print | sort | sed 's#.*/##; s/\.ok$//')
+
+    echo "Indirizzi che rispondono / Responding addresses:"
+    if ((${#found[@]} == 0)); then
+        echo "Nessuno / None"
+    else
+        printf '%s\n' "${found[@]}"
+    fi
+
+    if ((${#found[@]} > 0)); then
+        read -r -p "Memorizzare la lista in $SUCCESS_FILE? (s/n) / Save list? (y/n): " answer
+        case "$answer" in
+            s|S|si|Si|SI|y|Y|yes|YES)
+                python3 - "$SUCCESS_FILE" "${found[@]}" <<'PY'
+import json, os, sys, tempfile
+path, entries = sys.argv[1], sys.argv[2:]
+fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".success.")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(entries, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(temporary, path)
+except Exception:
+    try:
+        os.unlink(temporary)
+    except OSError:
+        pass
+    raise
+PY
+                echo "Lista salvata. / List saved."
+                ;;
+            *)
+                echo "Lista non salvata. / List not saved."
+                ;;
+        esac
+    fi
+
+    rm -rf "$temp_dir"
+}
+
+usage() {
+    cat <<'EOF'
+ming — ping multiuso didattico / educational multi-purpose ping
+
+Uso / Usage:
+  ming                 Mostra i recenti e permette di sceglierne uno.
+                       Show recent pings and let you select one.
+  ming IP              Esegue 4 ping IPv4.
+                       Send 4 IPv4 pings.
+  ming -n [IP]          Ping continuo; senza IP mostra i recenti.
+                       Continuous ping; without IP, show recent pings.
+  ming -s [IP]          Controlla l'host ogni 20 secondi; senza IP mostra i recenti.
+                       Monitor the host every 20 seconds; without IP, show recent pings.
+  ming -m A.B.C         Scansiona gli indirizzi A.B.C.1–A.B.C.254.
+                       Scan addresses A.B.C.1–A.B.C.254.
+  ming -i               Mostra le informazioni sulle interfacce di rete.
+                       Show network-interface information.
+  ming -h               Mostra questa guida.
+                       Show this help.
+
+Durante l'esecuzione interattiva, premi q e Invio per uscire.
+While running interactively, press q and Enter to quit.
+EOF
+}
+
+# Elaborazione degli argomenti / Argument handling.
+case "${1:-}" in
+    -h|--help)
+        usage
+        ;;
+    -i)
+        show_interfaces
+        ;;
+    -m)
+        if [[ -z "${2:-}" ]]; then
+            echo "Indica i primi tre ottetti, per esempio: ming -m 192.168.1"
+            echo "Provide the first three octets, for example: ming -m 192.168.1"
+            exit 2
+        fi
+        scan_network "$2"
+        ;;
+    -n)
+        if [[ -z "${2:-}" ]]; then
+            show_recent_menu continuous
+        else
+            ip="$(get_corrected_ip "$2")" || exit 1
+            ping_continuous "$ip"
+        fi
+        ;;
+    -s)
+        if [[ -z "${2:-}" ]]; then
+            show_recent_menu monitor
+        else
+            ip="$(get_corrected_ip "$2")" || exit 1
+            monitor_host "$ip"
+        fi
+        ;;
+    "")
+        show_recent_menu normal
+        ;;
+    *)
+        ip="$(get_corrected_ip "$1")" || exit 1
+        ping_four "$ip"
+        ;;
+esac

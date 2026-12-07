@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+
+# Commento multi-linea: prompt originale, riportato senza modifiche.
+#: <<'EXEX_PROMPT_ORIGINALE'
+#vorrei uno script in bash che si chiamerà exex per estrarre i file compressi senza sapere come - deve estrarre in una cartella che verrà creata a
+# fianco del file compresso
+# - deve evitare sovrascritture creando la cartella per estrarre il file compresso, nel caso farà la cartella nome_001 poi nome_002
+# - i file rar devono essere estratti usando unrar e non 7z
+# - deve estarre moltissimi formati
+# - in caso di mancanza delle dipendenze deve indicare nel terminale una stringa per apt su debian 13 per installarle
+# - ci devono essere spiegazioni in italiano e in inglese delle varie parti, il programma è a scopo didattico
+# - questo prompt non modificato deve essere all interno del programma in un commento multi linea
+#EXEX_PROMPT_ORIGINALE
+#
+# IT: Controlla una dipendenza e, se manca, suggerisce il comando apt.
+# EN: Checks a dependency and suggests the apt command if it is missing.
+require_command() {
+    local command_name=$1
+    local package_name=$2
+
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+        printf 'Dipendenza mancante / Missing dependency: %s\n' "$command_name" >&2
+        printf 'Per installarla su Debian 13 / To install it on Debian 13:\n' >&2
+        printf 'sudo apt update && sudo apt install %s\n' "$package_name" >&2
+        return 2
+    fi
+}
+
+# IT: Rimuove dal nome dell'archivio l'estensione conosciuta.
+# EN: Removes a known archive extension from the archive filename.
+archive_basename() {
+    local filename=$1
+    local lower=${1,,}
+    local suffix=""
+
+    case "$lower" in
+        *.tar.gz)   suffix=".tar.gz" ;;
+        *.tar.bz2)  suffix=".tar.bz2" ;;
+        *.tar.xz)   suffix=".tar.xz" ;;
+        *.tar.zst)  suffix=".tar.zst" ;;
+        *.tar.lzma) suffix=".tar.lzma" ;;
+        *.tar.lz4)  suffix=".tar.lz4" ;;
+        *.tar.lz)   suffix=".tar.lz" ;;
+        *.tar)      suffix=".tar" ;;
+        *.tgz)      suffix=".tgz" ;;
+        *.tbz2)     suffix=".tbz2" ;;
+        *.tbz)      suffix=".tbz" ;;
+        *.txz)      suffix=".txz" ;;
+        *.tzst)     suffix=".tzst" ;;
+        *.zip|*.rar|*.7z|*.gz|*.bz2|*.xz|*.zst|*.lzma|*.lz|*.lz4|*.br|*.cab|*.iso|*.arj|*.wim|*.chm)
+                    suffix=".${lower##*.}" ;;
+        *)
+            # Per estensioni non riconosciute, elimina solo l'ultima parte.
+            # For unknown extensions, remove only the final suffix.
+            if [[ "$filename" == *.* && "$filename" != .* ]]; then
+                printf '%s\n' "${filename%.*}"
+            else
+                printf '%s\n' "$filename"
+            fi
+            return
+            ;;
+    esac
+
+    local result=${filename:0:${#filename}-${#suffix}}
+    [[ -n "$result" ]] || result=$filename
+    printf '%s\n' "$result"
+}
+
+# IT: Estrae un singolo archivio nella sua cartella dedicata.
+# EN: Extracts one archive into its own dedicated directory.
+extract_one() {
+    local input=$1
+    local parent filename lower base destination
+    local number suffix output_name
+
+    if [[ ! -f "$input" ]]; then
+        printf 'Errore / Error: file non trovato o non regolare: %s\n' "$input" >&2
+        return 1
+    fi
+
+    parent=$(cd -- "$(dirname -- "$input")" 2>/dev/null && pwd -P) || {
+        printf 'Errore / Error: impossibile accedere alla cartella: %s\n' "$input" >&2
+        return 1
+    }
+
+    filename=${input##*/}
+    lower=${filename,,}
+    base=$(archive_basename "$filename")
+
+    # IT: mkdir crea la cartella in modo atomico e previene collisioni.
+    # EN: mkdir creates the directory atomically and prevents name collisions.
+    destination="$parent/$base"
+    number=0
+
+    while :; do
+        if mkdir -- "$destination" 2>/dev/null; then
+            break
+        fi
+
+        if [[ -e "$destination" || -L "$destination" ]]; then
+            number=$((number + 1))
+            printf -v suffix '%03d' "$number"
+            destination="$parent/${base}_${suffix}"
+        else
+            printf 'Errore / Error: impossibile creare la cartella: %s\n' "$destination" >&2
+            return 1
+        fi
+    done
+
+    printf 'Archivio / Archive: %s\nCartella / Folder: %s\n' "$input" "$destination"
+
+    # IT: I RAR vengono gestiti esplicitamente con unrar, mai con 7z.
+    # EN: RAR files are explicitly handled with unrar, never with 7z.
+    case "$lower" in
+        *.rar)
+            require_command unrar unrar || return $?
+            if ! unrar x -o- "$parent/$filename" "$destination/"; then
+                printf 'Estrazione RAR non riuscita / RAR extraction failed: %s\n' "$input" >&2
+                return 1
+            fi
+            ;;
+
+        *.zip)
+            require_command unzip unzip || return $?
+            if ! unzip -q "$parent/$filename" -d "$destination"; then
+                printf 'Estrazione ZIP non riuscita / ZIP extraction failed: %s\n' "$input" >&2
+                return 1
+            fi
+            ;;
+
+        # IT: tar rileva da solo la compressione; controlliamo anche il
+        # decompressore necessario, così possiamo suggerire il pacchetto apt.
+        # EN: tar detects the compression; we also check for the required
+        # decompressor so we can suggest the relevant apt package.
+        *.tar|*.tgz|*.tbz|*.tbz2|*.txz|*.tzst|*.tar.gz|*.tar.bz2|*.tar.xz|*.tar.zst|*.tar.lzma|*.tar.lz|*.tar.lz4)
+            require_command tar tar || return $?
+            case "$lower" in
+                *.tgz|*.tar.gz)                 require_command gzip gzip || return $? ;;
+                *.tbz|*.tbz2|*.tar.bz2)        require_command bzip2 bzip2 || return $? ;;
+                *.txz|*.tar.xz|*.tar.lzma)     require_command xz xz-utils || return $? ;;
+                *.tzst|*.tar.zst)               require_command zstd zstd || return $? ;;
+                *.tar.lz)                       require_command lzip lzip || return $? ;;
+                *.tar.lz4)                      require_command lz4 lz4 || return $? ;;
+            esac
+            if ! tar -xf "$parent/$filename" -C "$destination"; then
+                printf 'Estrazione TAR non riuscita / TAR extraction failed: %s\n' "$input" >&2
+                return 1
+            fi
+            ;;
+
+        # IT: Archivi compressi singoli: il contenuto estratto mantiene
+        # il nome del file senza l'estensione di compressione.
+        # EN: Single-file compressed streams: the output keeps the filename
+        # without its compression suffix.
+        *.gz|*.bz2|*.xz|*.zst|*.lzma|*.lz|*.lz4|*.br)
+            output_name=${filename%.*}
+            [[ -n "$output_name" ]] || output_name="contenuto_estratto"
+
+            case "$lower" in
+                *.gz)   require_command gzip gzip || return $? ;;
+                *.bz2)  require_command bzip2 bzip2 || return $? ;;
+                *.xz|*.lzma) require_command xz xz-utils || return $? ;;
+                *.zst)  require_command zstd zstd || return $? ;;
+                *.lz)   require_command lzip lzip || return $? ;;
+                *.lz4)  require_command lz4 lz4 || return $? ;;
+                *.br)   require_command brotli brotli || return $? ;;
+            esac
+
+            case "$lower" in
+                *.gz)       gzip -dc -- "$parent/$filename" > "$destination/$output_name" ;;
+                *.bz2)      bzip2 -dc -- "$parent/$filename" > "$destination/$output_name" ;;
+                *.xz|*.lzma) xz -dc -- "$parent/$filename" > "$destination/$output_name" ;;
+                *.zst)      zstd -dc -- "$parent/$filename" > "$destination/$output_name" ;;
+                *.lz)       lzip -dc -- "$parent/$filename" > "$destination/$output_name" ;;
+                *.lz4)      lz4 -dc -- "$parent/$filename" > "$destination/$output_name" ;;
+                *.br)       brotli -d -c "$parent/$filename" > "$destination/$output_name" ;;
+            esac
+            if [[ $? -ne 0 ]]; then
+                printf 'Decompressione non riuscita / Decompression failed: %s\n' "$input" >&2
+                return 1
+            fi
+            ;;
+
+        # IT: 7zz è usato come estrattore generico per molti altri formati.
+        # EN: 7zz is used as a general extractor for many other formats.
+        *)
+            require_command 7zz 7zip || return $?
+            if ! 7zz x -y "-o$destination" "$parent/$filename"; then
+                printf 'Estrazione non riuscita o formato non riconosciuto / Extraction failed or unsupported format: %s\n' "$input" >&2
+                return 1
+            fi
+            ;;
+    esac
+
+    printf 'Completato / Done: %s\n\n' "$destination"
+}
+
+# IT: Mostra l'uso se non è stato passato nessun file.
+# EN: Show usage when no file was provided.
+if [[ $# -eq 0 ]]; then
+    printf 'Uso / Usage: exex archivio1 [archivio2 ...]\n' >&2
+    exit 64
+fi
+
+# IT: Continua con gli altri archivi anche se uno fallisce.
+# EN: Continue with the remaining archives even if one fails.
+overall_status=0
+for archive in "$@"; do
+    extract_one "$archive" || overall_status=1
+done
+
+exit "$overall_status"

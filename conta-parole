@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# vorrei uno script in bash e yad che si chiamerà conta-parole - si deve sia poter allegare un file txt che incollare un contenuto
+# - possibilmente non usare python
+# - all inizio viene chiesto in quale modo ordinare la lista se in ordine alfabetico o di quantita, e se si vuole solo una finestra con i risultati o salvare in un file.
+# - come risultato si avrà il numero di parole del testo - poi il numero ripetizioni di ogni parola
+#- il contenuto di questo prompt senza cambiare il testo deve essere contenuto nel file in un commento
+# - ogni parte deve essere spiegata in italiano e in inglese è un programma didattico
+
+# Italiano: controlla che YAD sia installato e segnala un errore comprensibile.
+# English: check that YAD is installed and show a readable error if it is missing.
+if ! command -v yad >/dev/null 2>&1; then
+    printf '%s\n' "Errore: YAD non è installato." \
+        "Error: YAD is not installed." >&2
+    exit 1
+fi
+
+# Italiano: crea file temporanei e li rimuove anche se lo script viene interrotto.
+# English: create temporary files and remove them even if the script is interrupted.
+tmpdir=$(mktemp -d) || exit 1
+trap 'rm -rf -- "$tmpdir"' EXIT
+
+text_file="$tmpdir/testo.txt"
+edited_file="$tmpdir/testo-modificato.txt"
+raw_file="$tmpdir/conteggi-grezzi.txt"
+sorted_file="$tmpdir/conteggi-ordinati.txt"
+total_file="$tmpdir/totale.txt"
+result_file="$tmpdir/risultato.txt"
+: > "$text_file"
+
+# Italiano: prima domanda: criterio di ordinamento e destinazione dei risultati.
+# English: first prompt: sorting method and where to send the results.
+settings=$(yad --form \
+    --title="Conta parole / Word counter" \
+    --width=460 \
+    --field="Ordina per / Sort by:CB" "Alfabetico!Quantità" \
+    --field="Risultato / Output:CB" "Finestra!File" \
+    --button="Annulla:1" \
+    --button="Continua:0") || exit 0
+
+IFS='|' read -r sort_mode output_mode <<< "$settings"
+
+# Italiano: domanda se usare un file TXT oppure incollare il testo.
+# English: ask whether to use a TXT file or paste the text.
+source_mode=$(yad --form \
+    --title="Scegli il testo / Choose the text" \
+    --width=460 \
+    --field="Origine / Source:CB" "File TXT!Incolla testo" \
+    --button="Annulla:1" \
+    --button="Continua:0") || exit 0
+
+source_mode=${source_mode%%|*}
+
+if [[ "$source_mode" == "File TXT" ]]; then
+    # Italiano: apre una finestra per scegliere il file di testo.
+    # English: open a dialog to select a text file.
+    input_path=$(yad --file \
+        --title="Seleziona un file TXT / Select a TXT file" \
+        --file-filter="File di testo (*.txt) | *.txt") || exit 0
+
+    if [[ ! -r "$input_path" ]]; then
+        yad --error --title="Errore / Error" \
+            --text="Il file non è leggibile.\nThe file cannot be read."
+        exit 1
+    fi
+
+    cat -- "$input_path" > "$text_file"
+
+else
+    # Italiano: mostra un'area di testo modificabile per incollare o scrivere il contenuto.
+    # English: show an editable text area where the user can paste or type the content.
+    if yad --text-info \
+        --title="Incolla o scrivi il testo / Paste or type the text" \
+        --filename="$text_file" \
+        --editable \
+        --wrap \
+        --width=700 \
+        --height=500 \
+        --button="Annulla:1" \
+        --button="Usa testo / Use text:0" > "$edited_file"; then
+        mv -- "$edited_file" "$text_file"
+    else
+        exit 0
+    fi
+fi
+
+# Italiano: conta le parole e registra le occorrenze di ciascuna.
+# English: count the words and record how often each one occurs.
+#
+# Italiano: una parola è una sequenza di lettere o numeri; la punteggiatura
+# viene usata come separatore. Le maiuscole e le minuscole sono considerate uguali.
+# English: a word is a sequence of letters or numbers; punctuation is a separator.
+# Uppercase and lowercase forms are treated as the same word.
+awk -v totalfile="$total_file" '
+{
+    line = tolower($0)
+    gsub(/[^[:alnum:]]+/, " ", line)
+    n = split(line, words, /[[:space:]]+/)
+
+    for (i = 1; i <= n; i++) {
+        if (words[i] != "") {
+            count[words[i]]++
+            total++
+        }
+    }
+}
+END {
+    print total + 0 > totalfile
+    close(totalfile)
+
+    for (word in count) {
+        print word "\t" count[word]
+    }
+}
+' "$text_file" > "$raw_file"
+
+# Italiano: ordina alfabeticamente oppure per quantità decrescente.
+# A parità di quantità, ordina alfabeticamente.
+# English: sort alphabetically or by descending frequency.
+# For equal frequencies, sort alphabetically.
+tab=$(printf '\t')
+if [[ "$sort_mode" == "Quantità" ]]; then
+    sort -t "$tab" -k2,2nr -k1,1 "$raw_file" > "$sorted_file"
+else
+    sort -t "$tab" -k1,1 "$raw_file" > "$sorted_file"
+fi
+
+# Italiano: prepara il riepilogo con il totale e le ripetizioni di ogni parola.
+# English: prepare the report with the total and the frequency of each word.
+total=$(<"$total_file")
+{
+    printf 'Numero totale di parole / Total number of words: %s\n\n' "$total"
+    printf 'Parola / Word\tRipetizioni / Occurrences\n'
+
+    while IFS="$tab" read -r word count; do
+        [[ -n "$word" ]] && printf '%s\t%s\n' "$word" "$count"
+    done < "$sorted_file"
+} > "$result_file"
+
+if [[ "$output_mode" == "File" ]]; then
+    # Italiano: chiede dove salvare il risultato e poi lo copia nel file scelto.
+    # English: ask where to save the report, then copy it to the selected file.
+    output_path=$(yad --file \
+        --save \
+        --confirm-overwrite \
+        --title="Salva il risultato / Save the report" \
+        --filename="$HOME/conta-parole.txt") || exit 0
+
+    cp -- "$result_file" "$output_path" || {
+        yad --error --title="Errore / Error" \
+            --text="Impossibile salvare il file.\nCould not save the file."
+        exit 1
+    }
+
+    yad --info --title="Operazione completata / Done" \
+        --text="Risultato salvato in:\n$output_path"
+else
+    # Italiano: mostra il risultato in una finestra.
+    # English: display the report in a window.
+    yad --text-info \
+        --title="Risultato / Results" \
+        --filename="$result_file" \
+        --wrap \
+        --width=700 \
+        --height=500
+fi

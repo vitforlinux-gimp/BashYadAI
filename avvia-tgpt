@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+konsole -e tgpt -i --provider=powerbrain
+
+#vorrei uno script per avviare konsole con dentro tgpt -i --provider=powerbrain

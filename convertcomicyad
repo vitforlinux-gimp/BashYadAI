@@ -1,0 +1,412 @@
+#!/usr/bin/env bash
+# IT: Script didattico per convertire archivi comic book e cartelle di immagini.
+# EN: Educational script for converting comic book archives and image folders.
+
+# Il testo del prompt originale è conservato qui, senza modificarlo.
+: <<'PROMPT_ORIGINALE'
+vorrei uno script in bash e yad che si chiamerà convertcomic che serve a convertire file comic book o cartelle di immagini. - si deve sia poter a
+llegare un file cbr, cbz, cbt, cb7 che una cartella di immagini. - si usa img2pdf per convertire in pdf - in uscita un file .cbr, cbz, cbt, cb7, 
+pdf o anche una cartella di immagini. - le cartelle o i file non devono sovrascrivere cartelle o file esistenti usando un numero progressivo nel 
+nome - eventuali dipendenze mancanti vengono segnalate il una finestra fatta con yad - i file cbr vengono estratti con unrar e non con 7zip - il 
+contenuto di questo prompt senza cambiare il testo deve essere contenuto nel file in un commento multi linea - ogni parte deve essere spiegata in
+ italiano e in inglese è un programma didattico
+PROMPT_ORIGINALE
+
+set -u
+set -o pipefail
+
+# IT: Mostra gli errori con YAD; se YAD non è disponibile, usa il terminale.
+# EN: Display errors with YAD; if YAD is unavailable, use the terminal.
+show_error() {
+    local title="$1"
+    local message="$2"
+
+    if command -v yad >/dev/null 2>&1; then
+        yad --error --title="$title" --text="$message" --width=520
+    else
+        printf '%s\n%s\n' "$title" "$message" >&2
+    fi
+}
+
+# IT: Verifica che un programma richiesto sia installato.
+# EN: Check whether a required program is installed.
+require_program() {
+    local program="$1"
+    local description="$2"
+
+    if ! command -v "$program" >/dev/null 2>&1; then
+        missing+=("$program — $description")
+    fi
+}
+
+# IT: YAD è indispensabile per mostrare l'interfaccia grafica.
+# EN: YAD is required to display the graphical interface.
+if ! command -v yad >/dev/null 2>&1; then
+    printf '%s\n' \
+        "Dipendenza mancante: yad. Installa YAD per usare l'interfaccia grafica." \
+        "Missing dependency: yad. Install YAD to use the graphical interface." >&2
+    exit 1
+fi
+
+# IT: Prima si sceglie se selezionare un archivio o una cartella.
+# EN: First choose whether to select an archive or a folder.
+if ! source_type=$(
+    yad --list \
+        --title="convertcomic — Sorgente / Source" \
+        --text="Che tipo di sorgente vuoi selezionare? / What source do you want to select?" \
+        --radiolist \
+        --column="Scegli / Select" \
+        --column="Tipo / Type" \
+        TRUE "File comic book" \
+        FALSE "Cartella di immagini / Image folder" \
+        --print-column=2 \
+        --separator="" \
+        --height=180 \
+        --width=500
+); then
+    exit 0
+fi
+
+# IT: Apri il selettore adatto al tipo di sorgente scelto.
+# EN: Open the appropriate file or folder chooser.
+if [[ "$source_type" == "File comic book" ]]; then
+    if ! input=$(
+        yad --file \
+            --title="Seleziona un archivio comic book / Select a comic book archive" \
+            --file-filter="Comic book | *.cbr *.cbz *.cbt *.cb7"
+    ); then
+        exit 0
+    fi
+    [[ -n "$input" && -f "$input" ]] || {
+        show_error "Sorgente non valida / Invalid source" "Seleziona un file esistente. / Select an existing file."
+        exit 1
+    }
+else
+    if ! input=$(
+        yad --file \
+            --directory \
+            --title="Seleziona una cartella di immagini / Select an image folder"
+    ); then
+        exit 0
+    fi
+    [[ -n "$input" && -d "$input" ]] || {
+        show_error "Sorgente non valida / Invalid source" "Seleziona una cartella esistente. / Select an existing folder."
+        exit 1
+    }
+fi
+
+# IT: Seleziona il formato di destinazione.
+# EN: Choose the output format.
+if ! output_format=$(
+    yad --list \
+        --title="convertcomic — Formato / Format" \
+        --text="Scegli il formato di uscita / Choose the output format" \
+        --radiolist \
+        --column="Scegli / Select" \
+        --column="Formato / Format" \
+        TRUE "pdf" \
+        FALSE "cbr" \
+        FALSE "cbz" \
+        FALSE "cbt" \
+        FALSE "cb7" \
+        FALSE "Cartella di immagini / Image folder" \
+        --print-column=2 \
+        --separator="" \
+        --height=360 \
+        --width=500
+); then
+    exit 0
+fi
+
+# IT: La scelta visualizzata in inglese identifica il formato-cartella.
+# EN: The displayed folder option identifies image-folder output.
+if [[ "$output_format" == "Cartella di immagini / Image folder" ]]; then
+    output_format="folder"
+fi
+
+# IT: Chiedi dove salvare il risultato.
+# EN: Ask where to save the result.
+if ! output_dir=$(
+    yad --file \
+        --directory \
+        --title="Seleziona la cartella di destinazione / Select the output folder"
+); then
+    exit 0
+fi
+
+[[ -n "$output_dir" && -d "$output_dir" ]] || {
+    show_error "Destinazione non valida / Invalid destination" "Seleziona una cartella esistente. / Select an existing folder."
+    exit 1
+}
+
+# IT: Controlla solo le dipendenze necessarie per questa conversione.
+# EN: Check only the dependencies required for this conversion.
+missing=()
+
+if [[ "$output_format" == "pdf" ]]; then
+    require_program img2pdf "necessario per creare PDF / required to create PDFs"
+fi
+
+if [[ -f "$input" ]]; then
+    input_ext="${input##*.}"
+    input_ext="${input_ext,,}"
+
+    case "$input_ext" in
+        cbr) require_program unrar "necessario per estrarre file CBR / required to extract CBR files" ;;
+        cbz) require_program unzip "necessario per estrarre file CBZ / required to extract CBZ files" ;;
+        cbt) require_program tar "necessario per estrarre file CBT / required to extract CBT files" ;;
+        cb7) require_program 7z "necessario per estrarre file CB7 / required to extract CB7 files" ;;
+        *)
+            show_error "Formato non valido / Invalid format" \
+                "Il file deve avere estensione CBR, CBZ, CBT o CB7. / The file must have a CBR, CBZ, CBT or CB7 extension."
+            exit 1
+            ;;
+    esac
+fi
+
+case "$output_format" in
+    cbr)    require_program rar "necessario per creare file CBR / required to create CBR files" ;;
+    cbz)    require_program zip "necessario per creare file CBZ / required to create CBZ files" ;;
+    cbt)    require_program tar "necessario per creare file CBT / required to create CBT files" ;;
+    cb7)    require_program 7z "necessario per creare file CB7 / required to create CB7 files" ;;
+    pdf|folder) ;;
+    *)
+        show_error "Formato non valido / Invalid format" "Formato di uscita non riconosciuto. / Unrecognized output format."
+        exit 1
+        ;;
+esac
+
+if ((${#missing[@]} > 0)); then
+    missing_text="$(printf '%s\n' "${missing[@]}")"
+    show_error "Dipendenze mancanti / Missing dependencies" \
+        "Installa i programmi richiesti e riprova. / Install the required programs and try again.
+
+$missing_text"
+    exit 1
+fi
+
+# IT: Crea un'area di lavoro temporanea e la rimuove alla fine.
+# EN: Create a temporary workspace and remove it on exit.
+work_dir=$(mktemp -d) || {
+    show_error "Errore / Error" "Impossibile creare una cartella temporanea. / Could not create a temporary folder."
+    exit 1
+}
+
+reserved_path=""
+temporary_output_dir=""
+operation_succeeded=0
+
+cleanup() {
+    if [[ -n "$temporary_output_dir" && -d "$temporary_output_dir" ]]; then
+        rm -rf -- "$temporary_output_dir"
+    fi
+
+    if ((operation_succeeded == 0)) && [[ -n "$reserved_path" ]]; then
+        rm -rf -- "$reserved_path"
+    fi
+
+    rm -rf -- "$work_dir"
+}
+trap cleanup EXIT
+
+# IT: Estrai l'archivio nella cartella temporanea; i CBR usano sempre unrar.
+# EN: Extract archives into the temporary folder; CBR files always use unrar.
+if [[ -f "$input" ]]; then
+    extract_root="$work_dir/extracted"
+    mkdir -p -- "$extract_root"
+    log_file="$work_dir/operation.log"
+
+    case "$input_ext" in
+        cbr)
+            if ! unrar x -o+ "$input" "$extract_root/" >"$log_file" 2>&1; then
+                show_error "Errore di estrazione / Extraction error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+        cbz)
+            if ! unzip -qq "$input" -d "$extract_root" >"$log_file" 2>&1; then
+                show_error "Errore di estrazione / Extraction error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+        cbt)
+            if ! tar -xf "$input" -C "$extract_root" >"$log_file" 2>&1; then
+                show_error "Errore di estrazione / Extraction error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+        cb7)
+            if ! 7z x -y "-o$extract_root" "$input" >"$log_file" 2>&1; then
+                show_error "Errore di estrazione / Extraction error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+    esac
+
+    image_root="$extract_root"
+else
+    image_root="$input"
+fi
+
+# IT: Trova le immagini supportate e le ordina per nome, in modo naturale.
+# EN: Find supported images and sort them by name in natural order.
+mapfile -d '' -t images < <(
+    find "$image_root" -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \
+           -o -iname '*.tif' -o -iname '*.tiff' -o -iname '*.bmp' \
+           -o -iname '*.gif' -o -iname '*.jp2' -o -iname '*.j2k' \
+           -o -iname '*.pnm' -o -iname '*.pbm' -o -iname '*.pgm' \
+           -o -iname '*.ppm' \) -print0 |
+        LC_ALL=C sort -z -V
+)
+
+if ((${#images[@]} == 0)); then
+    show_error "Nessuna immagine / No images found" \
+        "La sorgente non contiene immagini supportate. / The source contains no supported images."
+    exit 1
+fi
+
+# IT: Prepara una cartella con sole immagini, conservando le sottocartelle.
+# EN: Prepare a folder containing only images, preserving subfolders.
+package_root="$work_dir/package"
+mkdir -p -- "$package_root"
+relative_images=()
+
+for image in "${images[@]}"; do
+    relative_path="${image#"$image_root"/}"
+    relative_images+=("$relative_path")
+
+    mkdir -p -- "$package_root/$(dirname -- "$relative_path")"
+    if ! cp -- "$image" "$package_root/$relative_path"; then
+        show_error "Errore / Error" "Impossibile copiare un'immagine. / Could not copy an image."
+        exit 1
+    fi
+done
+
+# IT: Ricava il nome di base dalla cartella o dal file sorgente.
+# EN: Derive a base name from the source folder or file.
+source_name="${input%/}"
+source_name="${source_name##*/}"
+if [[ -f "$input" ]]; then
+    source_name="${source_name%.*}"
+fi
+[[ -n "$source_name" ]] || source_name="comic"
+
+case "$output_format" in
+    folder) extension="" ;;
+    *)      extension=".$output_format" ;;
+esac
+
+# IT: Prenota un nome libero, aggiungendo (1), (2) e così via se serve.
+# EN: Reserve an unused name, adding (1), (2), and so on when needed.
+if [[ "$output_format" == "folder" ]]; then
+    number=0
+    while :; do
+        if ((number == 0)); then
+            candidate="$output_dir/$source_name"
+        else
+            candidate="$output_dir/$source_name ($number)"
+        fi
+
+        if mkdir -- "$candidate" 2>/dev/null; then
+            reserved_path="$candidate"
+            break
+        fi
+        ((number += 1))
+    done
+else
+    number=0
+    while :; do
+        if ((number == 0)); then
+            candidate="$output_dir/$source_name$extension"
+        else
+            candidate="$output_dir/$source_name ($number)$extension"
+        fi
+
+        # IT: La creazione esclusiva impedisce di sovrascrivere un file esistente.
+        # EN: Exclusive creation prevents overwriting an existing file.
+        if (set -o noclobber; : > "$candidate") 2>/dev/null; then
+            reserved_path="$candidate"
+            break
+        fi
+        ((number += 1))
+    done
+fi
+
+# IT: Genera il risultato in una cartella temporanea, poi lo sposta al nome prenotato.
+# EN: Build the result in a temporary folder, then move it to the reserved name.
+if [[ "$output_format" == "folder" ]]; then
+    if ! cp -a -- "$package_root/." "$reserved_path/"; then
+        show_error "Errore / Error" "Impossibile copiare le immagini nella cartella di destinazione. / Could not copy images to the output folder
+."
+        exit 1
+    fi
+else
+    temporary_output_dir=$(mktemp -d "$output_dir/.convertcomic.XXXXXX") || {
+        show_error "Errore / Error" "Impossibile creare una cartella temporanea nella destinazione. / Could not create a temporary folder in the 
+destination."
+        exit 1
+    }
+
+    log_file="$work_dir/operation.log"
+
+    case "$output_format" in
+        pdf)
+            temporary_file="$temporary_output_dir/output.pdf"
+            if ! img2pdf "${images[@]}" -o "$temporary_file" >"$log_file" 2>&1; then
+                show_error "Errore PDF / PDF error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+        cbz)
+            temporary_file="$temporary_output_dir/output.cbz"
+            if ! (cd "$package_root" && zip -q -r "$temporary_file" .) >"$log_file" 2>&1; then
+                show_error "Errore CBZ / CBZ error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+        cbt)
+            temporary_file="$temporary_output_dir/output.cbt"
+            if ! tar -cf "$temporary_file" -C "$package_root" . >"$log_file" 2>&1; then
+                show_error "Errore CBT / CBT error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+        cb7)
+            temporary_file="$temporary_output_dir/output.cb7"
+            if ! (cd "$package_root" && 7z a -t7z -y "$temporary_file" .) >"$log_file" 2>&1; then
+                show_error "Errore CB7 / CB7 error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+        cbr)
+            temporary_file="$temporary_output_dir/output.cbr"
+            if ! (cd "$package_root" && rar a -idq "$temporary_file" .) >"$log_file" 2>&1; then
+                show_error "Errore CBR / CBR error" "$(cat "$log_file")"
+                exit 1
+            fi
+            ;;
+    esac
+
+    if ! mv -f -- "$temporary_file" "$reserved_path"; then
+        show_error "Errore / Error" "Impossibile spostare il risultato nella destinazione. / Could not move the result to the destination."
+        exit 1
+    fi
+fi
+
+operation_succeeded=1
+show_success="Convertito in: $reserved_path
+Converted to: $reserved_path"
+yad --info \
+    --title="Conversione completata / Conversion complete" \
+    --text="$show_success" \
+    --width=520
+```
+
+## Installazione e uso
+
+Rendi eseguibile lo script e avvialo:
+
+bash
+chmod +x convertcomic
+./convertcomic

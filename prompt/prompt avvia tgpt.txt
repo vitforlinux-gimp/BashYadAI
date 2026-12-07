@@ -1,0 +1,1 @@
+#vorrei uno script per avviare konsole con dentro tgpt -i --provider=powerbrain

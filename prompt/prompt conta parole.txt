@@ -1,0 +1,8 @@
+vorrei uno script in bash e yad che si chiamerà conta-parole
+- si deve sia poter allegare un file txt che incollare un contenuto
+- possibilmente non usare python
+- all inizio viene chiesto in quale modo ordinare la lista se in ordine alfabetico o di quantita, e se si vuole solo una finestra con i risultati o salvare in un file.
+- come risultato si avrà il numero di parole del testo
+- poi il numero ripetizioni di ogni parola
+- il contenuto di questo prompt senza cambiare il testo deve essere contenuto nel file in un commento
+- ogni parte deve essere spiegata in italiano e in inglese è un programma didattico

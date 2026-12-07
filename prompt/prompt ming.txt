@@ -1,0 +1,19 @@
+vorrei uno script in bash che si chiamerà ming come ping multiuso a scopo didattico
+- i messaggi sono in italiano e in inglese
+- deve controllare che l'ip indicato sia un ip possibile se non lo è fare un messaggio di errore spiritoso come Bestia, hai sbagliato! e dare chiede se si vuole correggere
+- di default fa 4 ping all indirizzo indicato, in modalità -n li fa in continuo
+- il file per il messaggio sonoro è https://github.com/vitforlinux-gimp/sonar/raw/refs/heads/main/ping.mp3 al primo uso di ming se non c'è lo scarica e lo mette in ~/.config/ming/
+- si deve sempre poter uscire dal programma premendo q e invio
+- la modalità -h fa uscire una guida d'uso
+- anche la modalità -n accede alla lista ping recenti ming -n senza ip mostra la lista dei ping recenti
+- deve ricordare gli ultimi 10 ping riusciti evitando ripetizioni in un file .json nel file  ~/.config/ming/recent se la cartella non c'è crearla, vengono ricordati solo i ping riusciti
+- se si scrive solo ming viene mostrata la lista 10 ping recenti e basta premere il numero corrispondente e invio
+- deve avere la modalità -m che farà un ping solo in contemporanea a tutti gli indirizzi della rete indicata con i primi tre ottetti, scrivendo solo quelli che rispondono, alla fine chiede se la lista va memorizzata nel file  ~/.config/ming/success
+- la modalità -i che da le infomazioni sulla o sulle schede di rete connesse, nome scheda ip gateway netmask dns
+-  la modalità -s che fa un ping a un ip ogni 20 secondi per sapere se la macchina è su ed emettere un suono se la macchina cade, ma non smette segna ora di up e di down
+- anche la modalità -s mostra la lista dei ping recenti se non si mette un ip
+- se lP torna online ping.mp3 viene suonato una volta
+- per suonare ping.mp3 viene usato un programma installato che può farlo tra i tanti comuni in linux, tra cui mpg123  mpv e vlc possibilmente senza aprire l'interfaccia
+- se si preme control C prima di chiudere si assicura di aver scritto il file json dei recenti.
+- il contenuto di questo prompt senza cambiare il testo deve essere contenuto nel file in un commento multi linea
+- ci devono essere spiegazioni in italiano e in inglese delle varie parti, il programma è a scopo didattico

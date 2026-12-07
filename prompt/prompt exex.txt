@@ -1,0 +1,7 @@
+vorrei uno script in bash che si chiamerà exex per estrarre i file compressi senza sapere come
+- deve estrarre in una cartella che verrà creata a fianco del file compresso
+- deve evitare sovrascritture creando la cartella per estrarre il file compresso, nel caso farà la cartella nome_001 poi nome_002
+- i file rar devono essere estratti usando unrar e non 7z
+- deve estarre moltissimi formati
+- in caso di mancanza delle dipendenze deve indicare nel terminale una stringa per apt su debian 13 per installarle
+- ci devono essere spiegazioni in italiano e in inglese delle varie parti, il programma è a scopo didattico

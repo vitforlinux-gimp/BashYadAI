@@ -1,0 +1,9 @@
+vorrei uno script in bash e yad che si chiamerà convertcomic che serve a convertire file comic book o cartelle di immagini.
+- si deve sia poter allegare un file cbr, cbz, cbt, cb7 che una cartella di immagini.
+- si usa img2pdf per convertire in pdf
+- in uscita un file .cbr, cbz, cbt, cb7, pdf o anche una cartella di immagini.
+- le cartelle o i file non devono sovrascrivere cartelle o file esistenti usando un numero progressivo nel nome
+- eventuali dipendenze mancanti vengono segnalate il una finestra fatta con yad
+- i file cbr vengono estratti con unrar e non con 7zip
+- il contenuto di questo prompt senza cambiare il testo deve essere contenuto nel file in un commento multi linea
+- ogni parte deve essere spiegata in italiano e in inglese è un programma didattico

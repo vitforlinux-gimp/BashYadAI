@@ -15,6 +15,22 @@ EN - a version with GUI made with yad of ConvertComic, is used to convert cbt cb
 IT - exex è un wrapper per estarre con il  terminale molti tipi di file compressi senza sapere i paremetri.<br>
 EN - exex is a wrapper to extract many types of compressed files with the terminal without knowing the parameters.
 
+# How install it
+
+```
+wget -P /tmp https://raw.githubusercontent.com/vitforlinux-gimp/BashYadAI/refs/heads/main/exex && chmod a+x /tmp/exex && sudo mv /tmp/exex /usr/local/bin/
+```
+
+# How uninstall it
+
+```
+sudo rm /usr/local/bin/exex 
+```
+# How to know if installed
+
+```
+whereis exex
+```
 
 IT - ming un wrapper di ping con migliorie... e memoria.<br>
 EN - ming a wrapper of ping with improvements... and memory.

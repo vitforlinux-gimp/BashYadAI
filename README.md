@@ -4,8 +4,27 @@ Experiments using Bash Yad and AI
 IT - Avvia TGPT è un launcher per il terminale Konsole di KDE con TGPT già avviato con provider powerbrain<br>
 EN - is used to launch the KDE Konsole terminal with TGPT already started with powerbrain provider
 
+## conta-parole a word counter
+
 IT - Conta parole serve a contare il numero di parole e le ripetizioni in un testo, oltre a BASH usa YAD<br>
 EN - is used to count the number of words and repetitions in a text, in addition to BASH it uses YAD
+
+### How install it
+
+```
+wget -P /tmp https://raw.githubusercontent.com/vitforlinux-gimp/BashYadAI/refs/heads/main/conta-parole && chmod a+x /tmp/conta-parole && sudo mv /tmp/conta-parole /usr/local/bin/
+```
+
+### How uninstall it
+
+```
+sudo rm /usr/local/bin/conta-parole 
+```
+### How to know if installed
+
+```
+whereis conta-parole
+```
 
 # ConvertComicYad - comic file convert, extract and create
 IT - ConvertComicYAD una versione con GUI fatta con yad di ConvertComic, serve a convertire file cbt cbz cb7 cbr e cartelle di file in pdf cbt cbz cb7 cbr e cartelle di file<br>

@@ -11,6 +11,7 @@ EN - is used to count the number of words and repetitions in a text, in addition
 IT - ConvertComicYAD una versione con GUI fatta con yad di ConvertComic, serve a convertire file cbt cbz cb7 cbr e cartelle di file in pdf cbt cbz cb7 cbr e cartelle di file<br>
 EN - a version with GUI made with yad of ConvertComic, is used to convert cbt cbz cb7 cbr files and file folders to pdf cbt cbz cb7 cbr and file folders
 
+# exex - extractor wrapper
 
 IT - exex è un wrapper per estarre con il  terminale molti tipi di file compressi senza sapere i paremetri.<br>
 EN - exex is a wrapper to extract many types of compressed files with the terminal without knowing the parameters.

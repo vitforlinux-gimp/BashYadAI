@@ -32,6 +32,23 @@ sudo rm /usr/local/bin/exex
 ```
 whereis exex
 ```
-
+# Ming - ping wrapper
 IT - ming un wrapper di ping con migliorie... e memoria.<br>
 EN - ming a wrapper of ping with improvements... and memory.
+
+### How install it
+
+```
+wget -P /tmp https://raw.githubusercontent.com/vitforlinux-gimp/BashYadAI/refs/heads/main/ming && chmod a+x /tmp/ming && sudo mv /tmp/ming /usr/local/bin/
+```
+
+### How uninstall it
+
+```
+sudo rm /usr/local/bin/ming 
+```
+### How to know if installed
+
+```
+whereis ming
+```

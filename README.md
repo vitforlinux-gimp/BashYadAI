@@ -7,9 +7,26 @@ EN - is used to launch the KDE Konsole terminal with TGPT already started with p
 IT - Conta parole serve a contare il numero di parole e le ripetizioni in un testo, oltre a BASH usa YAD<br>
 EN - is used to count the number of words and repetitions in a text, in addition to BASH it uses YAD
 
-
+# ConvertComicYad - comic file convert, extract and create
 IT - ConvertComicYAD una versione con GUI fatta con yad di ConvertComic, serve a convertire file cbt cbz cb7 cbr e cartelle di file in pdf cbt cbz cb7 cbr e cartelle di file<br>
 EN - a version with GUI made with yad of ConvertComic, is used to convert cbt cbz cb7 cbr files and file folders to pdf cbt cbz cb7 cbr and file folders
+
+### How install it
+
+```
+wget -P /tmp https://raw.githubusercontent.com/vitforlinux-gimp/BashYadAI/refs/heads/main/convertcomicyad && chmod a+x /tmp/convertcomicyad && sudo mv /tmp/convertcomicyad /usr/local/bin/
+```
+
+### How uninstall it
+
+```
+sudo rm /usr/local/bin/convertcomicyad 
+```
+### How to know if installed
+
+```
+whereis convertcomicyad
+```
 
 # exex - extractor wrapper
 
